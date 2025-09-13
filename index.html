@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>OS Scheduling × Traffic Management</title>
+  <style>
+    :root{
+      --bg:#0f172a; --panel:#111827; --muted:#94a3b8; --text:#e5e7eb; --accent:#22d3ee; --ok:#4ade80; --warn:#f59e0b; --bad:#ef4444;
+      --card:#0b1220; --shadow:0 10px 30px rgba(0,0,0,.35);
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:linear-gradient(180deg,#0b1021,#0f172a 30%);color:var(--text);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,"Helvetica Neue",Arial}
+    header{position:sticky;top:0;z-index:5;background:rgba(15,23,42,.7);backdrop-filter:blur(10px);border-bottom:1px solid #1f2937}
+    .wrap{max-width:1200px;margin:auto;padding:18px}
+    h1{margin:0;font-size:24px;letter-spacing:.3px}
+    .sub{color:var(--muted);font-size:13px}
+    main{max-width:1200px;margin:22px auto;display:grid;gap:16px;grid-template-columns:320px 1fr}
+    .card{background:var(--panel);border:1px solid #1f2937;border-radius:18px;padding:16px;box-shadow:var(--shadow)}
+    .controls label{display:block;font-size:12px;color:var(--muted);margin:8px 0 6px}
+    .controls input[type="range"]{width:100%}
+    .row{display:flex;gap:8px;align-items:center}
+    select, input, button{background:#0b1220;color:var(--text);border:1px solid #263244;border-radius:12px;padding:10px 12px;font-size:14px}
+    button{cursor:pointer;transition:.15s;box-shadow:0 6px 16px rgba(0,0,0,.25)}
+    button.primary{background:var(--accent);color:#06222b;border-color:#0ea5b7}
+    button:disabled{opacity:.5;cursor:not-allowed}
+    .grid{display:grid;gap:12px;grid-template-columns:repeat(2,1fr)}
+    .sig{background:var(--card);border:1px solid #1e293b;border-radius:16px;padding:12px}
+    .sig h3{margin:0 0 8px;font-size:14px;color:var(--muted)}
+    .light{width:58px;height:58px;border-radius:50%;margin:6px auto;border:3px solid #0f172a;box-shadow:inset 0 0 20px rgba(0,0,0,.5)}
+    .green{background:#0b3;box-shadow:0 0 16px #0b3,inset 0 0 10px rgba(0,0,0,.6)}
+    .red{background:#b00;box-shadow:0 0 16px #b00,inset 0 0 10px rgba(0,0,0,.6)}
+    .yellow{background:#bb0;box-shadow:0 0 16px #bb0,inset 0 0 10px rgba(0,0,0,.6)}
+    .q{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+    .car{width:10px;height:16px;border-radius:3px;background:#60a5fa;border:1px solid #1f2937}
+    .bus{background:#f87171}
+    .ped{background:#34d399}
+    .meta{display:grid;gap:10px;grid-template-columns:repeat(3,1fr)}
+    .kpi{background:var(--card);border:1px solid #1e293b;border-radius:16px;padding:12px}
+    .kpi h4{margin:0;color:var(--muted);font-size:12px}
+    .kpi .val{font-size:22px;margin-top:6px}
+    .legend{display:flex;gap:10px;align-items:center;font-size:12px;color:var(--muted)}
+    .dot{width:10px;height:10px;border-radius:50%}
+    footer{max-width:1200px;margin:12px auto 30px;color:var(--muted)}
+    details{background:var(--panel);border:1px solid #1f2937;border-radius:14px;padding:12px}
+    summary{cursor:pointer}
+    .notice{font-size:12px;color:var(--muted)}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <h1>OS Scheduling × Traffic Management Simulator</h1>
+      <div class="sub">Compare FCFS, Round Robin, Priority, and Multi‑Level Queue on a 4‑way intersection.</div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Controls -->
+    <section class="card controls">
+      <h2 style="margin:0 0 8px">Controls</h2>
+      <label>Scheduling Algorithm</label>
+      <select id="algo">
+        <option value="FCFS">First Come First Served (FCFS)</option>
+        <option value="RR">Round Robin (RR)</option>
+        <option value="PRIO">Priority (Emergency > Bus > Car > Ped)</option>
+        <option value="MLQ">Multi‑Level Queues (Transit & Ped priority)</option>
+      </select>
+
+      <label class="row" style="justify-content:space-between">
+        <span>Time Quantum (ms) <span class="notice">(RR/MLQ)</span></span>
+        <input id="quantum" type="number" min="300" max="6000" step="100" value="2000" style="width:110px">
+      </label>
+
+      <label>Tick Speed (simulation ms)</label>
+      <input id="tick" type="range" min="100" max="1000" step="50" value="250">
+
+      <label>Arrival Intensity (0–1, higher = more traffic)</label>
+      <input id="arrival" type="range" min="0" max="1" step="0.01" value="0.35">
+
+      <label>Emergency Spawn Probability per Tick</label>
+      <input id="emerProb" type="range" min="0" max="0.2" step="0.005" value="0.02">
+
+      <div class="row" style="gap:10px;margin-top:12px">
+        <button class="primary" id="startBtn">Start</button>
+        <button id="pauseBtn" disabled>Pause</button>
+        <button id="resetBtn">Reset</button>
+      </div>
+
+      <div class="legend" style="margin-top:12px">
+        <div class="dot" style="background:#60a5fa"></div> Car
+        <div class="dot" style="background:#f87171"></div> Bus
+        <div class="dot" style="background:#34d399"></div> Pedestrian
+        <div class="dot" style="background:#ef4444"></div> Emergency
+      </div>
+    </section>
+
+    <!-- Simulation & Metrics -->
+    <section class="card">
+      <div class="grid">
+        <!-- Signals for N/E/S/W -->
+        <div class="sig" id="sigN">
+          <h3>North</h3>
+          <div class="light red" data-light></div>
+          <div class="q" data-q></div>
+        </div>
+        <div class="sig" id="sigE">
+          <h3>East</h3>
+          <div class="light red" data-light></div>
+          <div class="q" data-q></div>
+        </div>
+        <div class="sig" id="sigS">
+          <h3>South</h3>
+          <div class="light red" data-light></div>
+          <div class="q" data-q></div>
+        </div>
+        <div class="sig" id="sigW">
+          <h3>West</h3>
+          <div class="light red" data-light></div>
+          <div class="q" data-q></div>
+        </div>
+      </div>
+
+      <div class="meta" style="margin-top:14px">
+        <div class="kpi"><h4>Avg Wait (s)</h4><div class="val" id="kpiWait">0.0</div></div>
+        <div class="kpi"><h4>Throughput (veh/s)</h4><div class="val" id="kpiTh">0.00</div></div>
+        <div class="kpi"><h4>Fairness (Gini)</h4><div class="val" id="kpiFair">0.00</div></div>
+      </div>
+    </section>
+  </main>
+
+  <section class="wrap">
+    <details open>
+      <summary><strong>How the simulation maps OS scheduling → traffic control</strong></summary>
+      <ul>
+        <li><b>FCFS</b>: Directions are served in the order their first entity arrived.</li>
+        <li><b>Round Robin</b>: Fixed green quantum cycles N→E→S→W to avoid starvation.</li>
+        <li><b>Priority</b>: Emergency preempts all, then bus, car, pedestrian.</li>
+        <li><b>MLQ</b>: Separate queues (Transit/Ped fast lane, Cars normal). Transit & Ped get a shorter quantum.</li>
+        <li><b>Metrics</b>: Avg wait (per entity), throughput (departures/s), fairness = Gini on green time share.</li>
+      </ul>
+    </details>
+  </section>
+
+  <footer class="wrap notice">Tip: Try higher arrival intensity with Priority vs RR to feel the difference. Quantum too low increases context‑switching (yellow phase), too high hurts fairness.</footer>
+
+  <script>
+    /* ======= Data Structures ======= */
+    const DIRS = ["N","E","S","W"]; // North, East, South, West
+    const TYPES = { EMER:3, BUS:2, CAR:1, PED:0 };
+
+    const ui = {
+      algo: document.getElementById('algo'),
+      quantum: document.getElementById('quantum'),
+      tick: document.getElementById('tick'),
+      arrival: document.getElementById('arrival'),
+      emerProb: document.getElementById('emerProb'),
+      start: document.getElementById('startBtn'),
+      pause: document.getElementById('pauseBtn'),
+      reset: document.getElementById('resetBtn'),
+      kpiWait: document.getElementById('kpiWait'),
+      kpiTh: document.getElementById('kpiTh'),
+      kpiFair: document.getElementById('kpiFair'),
+      sigs: DIRS.map((d,i)=>document.querySelectorAll('.sig')[i])
+    };
+
+    let state = {};
+    function resetState(){
+      state = {
+        t0: performance.now(),
+        simT: 0,
+        running: false,
+        tickMs: +ui.tick.value,
+        quantum: +ui.quantum.value,
+        algo: ui.algo.value,
+        queues: DIRS.reduce((acc,d)=>{acc[d]=[];return acc;},{}),
+        greens: DIRS.reduce((acc,d)=>{acc[d]=0;return acc;},{}),
+        currentDir: null,
+        quantumLeft: 0,
+        departures: 0,
+        waits: [],
+        lastTick: 0,
+      };
+      // Clear visuals
+      document.querySelectorAll('[data-q]').forEach(el=>el.innerHTML='');
+      document.querySelectorAll('[data-light]').forEach(el=>el.className='light red');
+      updateKPIs();
+    }
+
+    function spawn(dir, type){
+      state.queues[dir].push({ type, born: state.simT });
+    }
+
+    function rand(){ return Math.random(); }
+
+    function maybeArrivals(){
+      const p = +ui.arrival.value;
+      DIRS.forEach(d=>{
+        if(rand() < p) spawn(d, chooseType());
+      });
+      // Emergencies independent
+      if(rand() < +ui.emerProb.value){
+        const d = DIRS[Math.floor(rand()*4)];
+        state.queues[d].unshift({ type: TYPES.EMER, born: state.simT });
+      }
+    }
+
+    function chooseType(){
+      const r = Math.random();
+      if(r<0.08) return TYPES.BUS; // 8%
+      if(r<0.12) return TYPES.PED; // 4%
+      return TYPES.CAR;            // 88%
+    }
+
+    /* ======= Scheduling ======= */
+    function pickNext(){
+      const algo = state.algo;
+      if(algo==='FCFS'){
+        // Pick dir with oldest head arrival among non-empty queues
+        let best=null, bestAge=-1;
+        for(const d of DIRS){
+          const q=state.queues[d];
+          if(q.length){
+            const age = state.simT - q[0].born;
+            if(age>bestAge){bestAge=age;best=d;}
+          }
+        }
+        return best;
+      }
+      if(algo==='RR'){
+        if(state.currentDir===null) state.currentDir='N';
+        for(let i=0;i<4;i++){
+          const idx = (DIRS.indexOf(state.currentDir)+i)%4;
+          if(state.queues[DIRS[idx]].length) return DIRS[idx];
+        }
+        return null;
+      }
+      if(algo==='PRIO'){
+        // Pick dir with highest priority head (EMER > BUS > CAR > PED), tie-break by wait
+        let best=null, bestScore=-1, bestWait=-1;
+        for(const d of DIRS){
+          const q=state.queues[d];
+          if(q.length){
+            const top=q[0];
+            const score=top.type; // higher better
+            const wait=state.simT - top.born;
+            if(score>bestScore || (score===bestScore && wait>bestWait)){
+              best=d; bestScore=score; bestWait=wait;
+            }
+          }
+        }
+        return best;
+      }
+      if(algo==='MLQ'){
+        // Two levels: FastLane = (BUS,PED,EMER), Normal = CAR
+        let level1 = DIRS.filter(d=> state.queues[d].some(e=>e.type>=TYPES.PED));
+        let level2 = DIRS.filter(d=> state.queues[d].every(e=>e.type===TYPES.CAR) && state.queues[d].length);
+        if(level1.length){
+          // choose RR among level1
+          return rrAmong(level1);
+        }
+        if(level2.length){
+          return rrAmong(level2);
+        }
+        return null;
+      }
+    }
+
+    function rrAmong(list){
+      if(state.currentDir===null || !list.includes(state.currentDir)) state.currentDir=list[0];
+      for(let i=0;i<list.length;i++){
+        const idx=(list.indexOf(state.currentDir)+i)%list.length;
+        const d=list[idx];
+        if(state.queues[d].length) return d;
+      }
+      return null;
+    }
+
+    function step(){
+      state.simT += state.tickMs;
+      state.algo = ui.algo.value;
+      state.tickMs = +ui.tick.value;
+      state.quantum = +ui.quantum.value;
+
+      maybeArrivals();
+      let d = state.currentDir;
+
+      // If no active or quantum over/queue empty, pick next
+      const needPick = !d || state.quantumLeft<=0 || !state.queues[d].length || preemptNeeded(d);
+      if(needPick){
+        d = pickNext();
+        state.currentDir = d;
+        state.quantumLeft = (state.algo==='MLQ' ? state.quantum*0.6 : state.quantum);
+      }
+
+      // Lights update
+      updateLights(d);
+
+      // Process a departure if queue exists
+      if(d){
+        const q = state.queues[d];
+        if(q.length){
+          // Service rate ~ one entity per quantum/2; simulate per tick with probability
+          const pDepart = Math.min(1, state.tickMs / (state.quantum/2));
+          if(Math.random() < pDepart){
+            const e = q.shift();
+            const wait = (state.simT - e.born)/1000;
+            state.waits.push(wait);
+            state.departures++;
+          }
+          state.greens[d] += state.tickMs;
+          state.quantumLeft -= state.tickMs;
+        }
+      }
+
+      renderQueues();
+      updateKPIs();
+    }
+
+    function preemptNeeded(d){
+      if(state.algo!=="PRIO") return false;
+      // Preempt if any queue has emergency at head while current head is lower
+      for(const k of DIRS){
+        const q=state.queues[k];
+        if(q.length && q[0].type===TYPES.EMER){
+          const curHead = state.queues[d][0];
+          return !curHead || curHead.type<TYPES.EMER || k!==d;
+        }
+      }
+      return false;
+    }
+
+    /* ======= UI Updates ======= */
+    function updateLights(active){
+      document.querySelectorAll('.sig').forEach((sig,i)=>{
+        const light = sig.querySelector('[data-light]');
+        const dir = DIRS[i];
+        light.className = 'light ' + (active===dir ? 'green' : 'red');
+      });
+    }
+
+    function renderQueues(){
+      document.querySelectorAll('.sig').forEach((sig,i)=>{
+        const qWrap = sig.querySelector('[data-q]');
+        const dir = DIRS[i];
+        qWrap.innerHTML = state.queues[dir].map(e=>{
+          const cls = e.type===TYPES.BUS? 'bus' : e.type===TYPES.PED? 'ped' : e.type===TYPES.EMER? '' : '';
+          const style = e.type===TYPES.EMER? 'style="background:#ef4444"' : '';
+          return `<div class="car ${cls}" ${style}></div>`;
+        }).join('');
+      });
+    }
+
+    function updateKPIs(){
+      const avgWait = state.waits.length? (state.waits.reduce((a,b)=>a+b,0)/state.waits.length) : 0;
+      const simSec = state.simT/1000 || 1;
+      const th = state.departures / simSec;
+      const shares = DIRS.map(d=>state.greens[d]);
+      const gini = giniCoeff(shares);
+      ui.kpiWait.textContent = avgWait.toFixed(1);
+      ui.kpiTh.textContent = th.toFixed(2);
+      ui.kpiFair.textContent = isNaN(gini)? '0.00' : gini.toFixed(2);
+    }
+
+    function giniCoeff(arr){
+      const n = arr.length; const sum = arr.reduce((a,b)=>a+b,0);
+      if(sum===0) return 0;
+      const sorted = [...arr].sort((a,b)=>a-b);
+      let cum = 0, A = 0;
+      for(let i=0;i<n;i++){ cum += sorted[i]; A += cum; }
+      const B = n*sum - A;
+      return (B - A) / (n * sum); // normalized
+    }
+
+    /* ======= Loop ======= */
+    let timer = null;
+    function start(){
+      if(state.running) return;
+      state.running = true;
+      ui.start.disabled = true; ui.pause.disabled = false;
+      timer = setInterval(step, state.tickMs);
+    }
+    function pause(){
+      if(!state.running) return;
+      clearInterval(timer); timer=null; state.running=false;
+      ui.start.disabled = false; ui.pause.disabled = true;
+    }
+    function reset(){
+      pause(); resetState();
+    }
+
+    ui.start.onclick = ()=>{ start(); };
+    ui.pause.onclick = ()=>{ pause(); };
+    ui.reset.onclick = ()=>{ reset(); };
+    ui.tick.oninput = ()=>{ if(timer){ clearInterval(timer); timer=setInterval(step, +ui.tick.value); } };
+
+    // Algorithm or quantum changes: reset quantumLeft to enforce switch next tick
+    ui.algo.onchange = ()=>{ state.algo=ui.algo.value; state.quantumLeft=0; };
+    ui.quantum.onchange = ()=>{ state.quantum=+ui.quantum.value; state.quantumLeft=0; };
+
+    // boot
+    resetState();
+  </script>
+</body>
+</html>
